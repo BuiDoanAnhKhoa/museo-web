@@ -70,10 +70,13 @@ function escapeHtml(str = '') {
 }
 
 function formatBotText(str = '') {
-  return escapeHtml(str).replace(
-    /\[([A-Z0-9_]+)\]/g,
-    '<span class="cite-badge">[$1]</span>'
-  );
+  // Strip internal RAG chunk IDs (e.g. [DOC001_v1_001], [CUR_TOPIC005_01_v1_002]) for a natural visitor experience
+  const cleaned = String(str)
+    .replace(/\s*\[(?:DOC|CUR_TOPIC)[A-Z0-9_,\s-]*\]/g, '')
+    .replace(/\s+([.,;:!?])/g, '$1')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+  return escapeHtml(cleaned).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
 }
 
 function showToast(message) {
@@ -549,7 +552,7 @@ async function renderChat() {
             ${state.topics
               .map(
                 (t) =>
-                  `<option value="${escapeHtml(t.id)}" ${state.chatTopicId === t.id ? 'selected' : ''}>${escapeHtml(t.id)} — ${escapeHtml(t.title)}</option>`
+                  `<option value="${escapeHtml(t.id)}" ${state.chatTopicId === t.id ? 'selected' : ''}>${escapeHtml(t.title)}</option>`
               )
               .join('')}
           </select>
@@ -601,35 +604,52 @@ function paintMessages() {
       if (m.role === 'user') {
         return `<div class="bubble bubble--user">${escapeHtml(m.text)}</div>`;
       }
-      const sourcesHtml =
-        m.sources && m.sources.length
-          ? `<div class="sources-list">
-              ${m.sources
-                .map(
-                  (s, srcIdx) => `
-                <div class="source-card">
-                  <div class="source-card__top">
-                    <span>[${escapeHtml(s.chunk_id)}] ${escapeHtml(s.title)}</span>
-                    <a href="#/topics/${encodeURIComponent(s.topic_id)}">Xem chủ đề →</a>
-                  </div>
-                  <div class="muted">${escapeHtml((s.image_names || []).join(', '))}</div>
-                  ${
-                    s.image_urls?.length
-                      ? `<div class="source-thumbs">
-                          ${s.image_urls
-                            .map(
-                              (url, imgIdx) =>
-                                `<img src="${apiUrl(url)}" alt="${escapeHtml(s.image_names?.[imgIdx] || s.chunk_id)}" data-chat-img="${msgIdx}:${srcIdx}:${imgIdx}" />`
-                            )
-                            .join('')}
-                        </div>`
-                      : ''
-                  }
-                </div>`
-                )
-                .join('')}
-            </div>`
-          : '';
+      // Deduplicate related topic cards by topic_id + title for a clean visitor view
+      const uniqueSources = [];
+      const seenKeys = new Map();
+      for (const s of m.sources || []) {
+        const key = `${s.topic_id}::${s.title}`;
+        if (!seenKeys.has(key)) {
+          const entry = { topic_id: s.topic_id, title: s.title, image_urls: [...(s.image_urls || [])] };
+          seenKeys.set(key, entry);
+          uniqueSources.push(entry);
+        } else {
+          const existing = seenKeys.get(key);
+          for (const url of s.image_urls || []) {
+            if (!existing.image_urls.includes(url)) existing.image_urls.push(url);
+          }
+        }
+      }
+      m._displaySources = uniqueSources;
+
+      const sourcesHtml = uniqueSources.length
+        ? `<div class="sources-list">
+            ${uniqueSources
+              .map(
+                (s, srcIdx) => `
+              <div class="source-card">
+                <div class="source-card__top">
+                  <span>${escapeHtml(s.title)}</span>
+                  <a href="#/topics/${encodeURIComponent(s.topic_id)}">Xem chủ đề →</a>
+                </div>
+                ${
+                  s.image_urls?.length
+                    ? `<div class="source-thumbs">
+                        ${s.image_urls
+                          .slice(0, 4)
+                          .map(
+                            (url, imgIdx) =>
+                              `<img src="${apiUrl(url)}" alt="${escapeHtml(s.title)}" data-chat-img="${msgIdx}:${srcIdx}:${imgIdx}" />`
+                          )
+                          .join('')}
+                      </div>`
+                    : ''
+                }
+              </div>`
+              )
+              .join('')}
+          </div>`
+        : '';
       return `<div class="bubble bubble--bot ${m.error ? 'bubble--error' : ''}">${formatBotText(m.text)}${sourcesHtml}</div>`;
     })
     .join('');
@@ -641,11 +661,11 @@ function paintMessages() {
   box.querySelectorAll('[data-chat-img]').forEach((img) => {
     img.addEventListener('click', () => {
       const [mIdx, sIdx, iIdx] = img.dataset.chatImg.split(':').map(Number);
-      const src = state.messages[mIdx]?.sources?.[sIdx];
+      const src = state.messages[mIdx]?._displaySources?.[sIdx];
       if (!src) return;
-      const items = src.image_urls.map((u, idx) => ({
+      const items = src.image_urls.slice(0, 4).map((u) => ({
         url: apiUrl(u),
-        caption: `${src.title} — ${src.image_names?.[idx] || src.chunk_id}`,
+        caption: src.title,
       }));
       openLightbox(items, iIdx);
     });
