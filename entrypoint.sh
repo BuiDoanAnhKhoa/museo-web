@@ -6,7 +6,7 @@ cd /app/backend
 # If an external DATABASE_URL (e.g. PostgreSQL) is configured at runtime,
 # ensure schema migrations and catalog data are initialized idempotently.
 case "${DATABASE_URL:-}" in
-  ""|sqlite:////app/backend/museum.db)
+  ""|sqlite:////app/data/museum.db)
     ;;
   *)
     alembic upgrade head
