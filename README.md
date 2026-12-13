@@ -1,54 +1,26 @@
----
-title: Museo — Bảo tàng Đà Nẵng
-emoji: 🏛️
-colorFrom: yellow
-colorTo: gray
-sdk: docker
-app_port: 7860
-pinned: false
----
+# Museo — Web hướng dẫn tham quan Bảo tàng Đà Nẵng
 
-# Museo Web — Hướng Dẫn Thông Minh Bảo Tàng Đà Nẵng
+**Trải nghiệm trực tiếp:** https://museo-danang.onrender.com
 
-Phiên bản Web chính thức (kèm Backend FastAPI + Hybrid RAG) của hệ thống **Museo — Bảo tàng Đà Nẵng**, tối ưu dung lượng (~45 MB cho toàn bộ 236 ảnh HD, 38 chủ đề và chỉ mục vector) để triển khai nhanh lên Cloud (Hugging Face Spaces / Render / Docker).
+Museo là phiên bản web giúp khách tham quan Bảo tàng Đà Nẵng tra cứu thông tin trưng bày, xem ảnh hiện vật và đặt câu hỏi với trợ lý thuyết minh AI ngay trên trình duyệt điện thoại — không cần tải ứng dụng. Nếu muốn trải nghiệm đầy đủ hơn trên di động, người dùng vẫn có thể chuyển sang ứng dụng Museo bất cứ lúc nào.
 
 ## Tính năng chính
-- **Khám phá 5 nhóm / 38 chủ đề trưng bày** kèm bài thuyết minh lịch sử chi tiết và thư viện 236 ảnh tối ưu HD (phóng to toàn màn hình).
-- **Trợ lý thuyết minh AI (Hybrid RAG):** kết hợp `BAAI/bge-m3` + BM25 tiếng Việt (có dấu và không dấu) + Cross-Encoder Reranking (DUT AI) + Google Gemini, hiển thị nguồn trích dẫn và ảnh minh chứng ngay trong khung chat.
-- **Mở nhanh bằng mã QR:** hỗ trợ cả đường dẫn Web (`https://<domain>/topics/TOPIC005`) lẫn mã của ứng dụng Flutter (`museum://topic/TOPIC005`), kèm tùy chọn thêm vào màn hình chính (PWA) hoặc mở sang ứng dụng di động.
 
----
+- **Trưng bày theo chuyên đề:** 5 nhóm và 38 chủ đề xuyên suốt từ thiên nhiên, khảo cổ Sa Huỳnh – Champa đến lịch sử đấu tranh và đời sống văn hóa xứ Quảng, kèm 236 ảnh hiện vật đã tối ưu dung lượng cho mạng di động.
+- **Trợ lý thuyết minh AI:** Hỏi đáp tiếng Việt dựa trên tư liệu đã rà soát của bảo tàng (tìm kiếm kết hợp từ khóa + ngữ nghĩa, chấm điểm lại và tổng hợp câu trả lời), kèm gợi ý chủ đề và hình ảnh liên quan.
+- **Tra cứu nhanh bằng mã QR:** Quét hoặc chia sẻ mã QR để mở thẳng trang của từng chủ đề trưng bày trên web, hỗ trợ song song định dạng liên kết của ứng dụng di động.
 
-## Cách Deploy Cloud miễn phí (24/7, có HTTPS)
+## Công nghệ sử dụng
 
-### Cách 1: Hugging Face Spaces (Khuyên dùng — Miễn phí 100%, 16 GB RAM, không cần thẻ)
-1. Tạo tài khoản tại `https://huggingface.co` → bấm **New Space** → đặt tên (ví dụ `museo-danang`) → chọn **SDK: Docker (Blank)** → **Public**.
-2. Push thư mục repo này lên GitHub (hoặc push thẳng lên Space):
-   ```bash
-   git init
-   git add .
-   git commit -m "Initial Museo Web cloud deployment"
-   git branch -M main
-   git remote add origin https://github.com/<USERNAME>/<TEN-REPO>.git
-   git push -u origin main
-   ```
-   *(Để đẩy thẳng sang Hugging Face Space: thêm remote `https://huggingface.co/spaces/<HF_USER>/museo-danang` rồi `git push`.)*
-3. Trên trang Space → vào tab **Settings → Variables and secrets → New secret**, thêm 2 khóa:
-   - `GEMINI_API_KEY`
-   - `DUT_AI_API_KEY`
-   *(Tùy chọn thêm `ADMIN_API_KEY` nếu dùng API quản trị hiện vật.)*
-4. Space tự build `Dockerfile` trong khoảng 2–3 phút → truy cập link **`https://<HF_USER>-museo-danang.hf.space`** trên bất kỳ máy tính hay điện thoại 4G nào!
+- **Giao diện Web:** HTML, CSS, JavaScript thuần (nhẹ, tương thích tốt trên trình duyệt máy tính và điện thoại).
+- **Backend & API:** Python 3.12, FastAPI, SQLAlchemy, Alembic, SQLite.
+- **Hỏi đáp tư liệu (RAG):** BM25 + Vector Embedding + Reranking + Google Gemini.
+- **Đóng gói:** Docker.
 
-### Cách 2: Render.com (Web Service — Docker)
-1. Push thư mục này lên repo GitHub của bạn.
-2. Vào `https://render.com` → **New → Blueprint** (hoặc **Web Service**) → chọn repo GitHub (đã có sẵn `render.yaml` và `Dockerfile`).
-3. Điền `GEMINI_API_KEY` và `DUT_AI_API_KEY` trong mục **Environment Variables** → bấm **Deploy**.
+## Chạy thử trên máy cá nhân
 
----
-
-## Chạy thử cục bộ (không cần Docker)
 ```bash
-cp .env.example .env   # điền GEMINI_API_KEY và DUT_AI_API_KEY nếu muốn test Chat AI
+cp .env.example .env   # điền GEMINI_API_KEY và DUT_AI_API_KEY để bật phần hỏi đáp AI
 cd backend
 python3 -m venv .venv
 source .venv/bin/activate
@@ -58,4 +30,5 @@ alembic upgrade head
 python -m scripts.import_dataset
 uvicorn app.main:app --host 0.0.0.0 --port 8002 --reload
 ```
-Mở `http://localhost:8002` trên trình duyệt.
+
+Sau khi chạy xong, mở trình duyệt tại `http://localhost:8002`.
