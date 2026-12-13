@@ -12,6 +12,8 @@ const ICONS = {
   arrowLeft: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5m6-6-6 6 6 6"/></svg>`,
   share: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13"/></svg>`,
   send: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>`,
+  chevronDown: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`,
+  zoom: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M11 8v6M8 11h6"/></svg>`,
 };
 
 const state = {
@@ -110,6 +112,59 @@ async function fetchCoverUrl(topicId) {
     return null;
   }
 }
+
+let revealObserver = null;
+function observeReveals() {
+  if (revealObserver) revealObserver.disconnect();
+  const els = document.querySelectorAll('.reveal');
+  if (!els.length) return;
+  if (!('IntersectionObserver' in window)) {
+    els.forEach((el) => el.classList.add('is-visible'));
+    return;
+  }
+  revealObserver = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add('is-visible');
+        revealObserver.unobserve(entry.target);
+      }
+    },
+    { rootMargin: '40px 0px', threshold: 0.05 }
+  );
+  els.forEach((el) => revealObserver.observe(el));
+}
+
+function estimateReadMinutes(text = '') {
+  const words = String(text).trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(1, Math.round(words / 220));
+}
+
+function makePreview(text = '', maxLen = 175) {
+  const clean = String(text).replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, maxLen).replace(/\s+\S*$/, '')}…`;
+}
+
+function formatStoryParagraphs(text = '') {
+  return String(text)
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br/>')}</p>`)
+    .join('');
+}
+
+function updateScrollProgress() {
+  const bar = document.getElementById('scroll-progress');
+  if (!bar) return;
+  const doc = document.documentElement;
+  const maxScroll = doc.scrollHeight - doc.clientHeight;
+  const ratio = maxScroll > 40 ? Math.min(1, Math.max(0, window.scrollY / maxScroll)) : 0;
+  bar.style.transform = `scaleX(${ratio})`;
+}
+
+window.addEventListener('scroll', updateScrollProgress, { passive: true });
 
 let coverObserver = null;
 function observeCoverImages() {
@@ -353,8 +408,8 @@ function renderTopicGrid() {
 
   grid.innerHTML = filtered
     .map(
-      (t) => `
-      <a class="topic-card" href="#/topics/${encodeURIComponent(t.id)}">
+      (t, i) => `
+      <a class="topic-card reveal" style="--reveal-delay:${Math.min((i % 9) * 40, 280)}ms" href="#/topics/${encodeURIComponent(t.id)}">
         <div class="topic-card__media loading" data-cover-topic="${escapeHtml(t.id)}">
           <span class="topic-card__tag">${escapeHtml(t.id)}</span>
         </div>
@@ -372,6 +427,7 @@ function renderTopicGrid() {
     .join('');
 
   observeCoverImages();
+  observeReveals();
 }
 
 async function renderTopicDetail(topicId) {
@@ -401,19 +457,55 @@ async function renderTopicDetail(topicId) {
     const shareUrl = `${window.location.origin}/topics/${encodeURIComponent(topic.id)}`;
 
     const storiesHtml = stories.length
-      ? stories
-          .map(
-            (s) => `
-          <section class="detail-section">
-            <h3>${escapeHtml(s.title)}</h3>
-            <p>${escapeHtml(s.text)}</p>
-          </section>`
-          )
-          .join('')
-      : `<section class="detail-section">
-          <h3>Giới thiệu</h3>
-          <p>${escapeHtml(topic.summary || 'Đang cập nhật nội dung giới thiệu.')}</p>
-        </section>`;
+      ? `<section class="stories-wrap reveal">
+          <div class="stories-header">
+            <div>
+              <div class="eyebrow">CÂU CHUYỆN & TƯ LIỆU</div>
+              <h3>Khám phá chuyên sâu (${stories.length})</h3>
+            </div>
+            ${
+              stories.length > 1
+                ? `<button id="toggle-all-stories" class="btn btn--outline btn--xs" type="button">Mở tất cả</button>`
+                : ''
+            }
+          </div>
+          <div class="stories-stack">
+            ${stories
+              .map((s, sIdx) => {
+                const num = String(sIdx + 1).padStart(2, '0');
+                const mins = estimateReadMinutes(s.text);
+                const teaser = makePreview(s.text, 165);
+                return `
+              <article class="story-accordion reveal" style="--reveal-delay:${Math.min(sIdx * 55, 220)}ms" data-story-card>
+                <button class="story-accordion__trigger" type="button" aria-expanded="false">
+                  <span class="story-accordion__num">${num}</span>
+                  <div class="story-accordion__head">
+                    <h4 class="story-accordion__title">${escapeHtml(s.title)}</h4>
+                    <p class="story-accordion__teaser">${escapeHtml(teaser)}</p>
+                    <div class="story-accordion__meta">
+                      <span>~${mins} phút đọc</span>
+                      <span>·</span>
+                      <span data-story-hint>Bấm để đọc chi tiết</span>
+                    </div>
+                  </div>
+                  <span class="story-accordion__chevron" aria-hidden="true">${ICONS.chevronDown}</span>
+                </button>
+                <div class="story-accordion__panel">
+                  <div class="story-accordion__inner">
+                    <div class="story-accordion__body">
+                      ${formatStoryParagraphs(s.text)}
+                      <div class="story-accordion__footer">
+                        <button class="story-collapse-btn" type="button">Thu gọn ▴</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </article>`;
+              })
+              .join('')}
+          </div>
+        </section>`
+      : '';
 
     appEl.innerHTML = `
       <div class="back-row">
@@ -425,6 +517,7 @@ async function renderTopicDetail(topicId) {
         assets.length
           ? `<div class="detail-banner" id="hero-img">
               <img src="${apiUrl(assets[0].file_url)}" alt="${escapeHtml(topic.title)}" />
+              <span class="detail-banner__zoom">${ICONS.zoom}<span>Phóng to ảnh</span></span>
               <div class="detail-banner__overlay">
                 <div class="eyebrow">${group ? escapeHtml(group.title) : escapeHtml(topic.id)}</div>
                 <h1 class="detail-title">${escapeHtml(topic.title)}</h1>
@@ -438,18 +531,26 @@ async function renderTopicDetail(topicId) {
 
       <div class="detail-layout">
         <div>
-          ${storiesHtml}
+          <section class="detail-overview reveal">
+            <div class="eyebrow">TỔNG QUAN CHỦ ĐỀ</div>
+            <p class="detail-overview__lead">${escapeHtml(topic.summary || 'Đang cập nhật phần giới thiệu tổng quan cho khu trưng bày này.')}</p>
+            <div class="detail-meta-row">
+              ${group ? `<span class="meta-pill">Nhóm: <strong>${escapeHtml(group.title)}</strong></span>` : ''}
+              <span class="meta-pill"><strong>${assets.length}</strong> hình ảnh trưng bày</span>
+              ${stories.length ? `<span class="meta-pill"><strong>${stories.length}</strong> bài thuyết minh</span>` : ''}
+            </div>
+          </section>
 
-          <section class="detail-section">
+          <section class="detail-section reveal">
             <h3>Thư viện hình ảnh (${assets.length})</h3>
-            <p class="muted small" style="margin-bottom:10px">Chạm vào ảnh để xem rõ toàn màn hình.</p>
+            <p class="muted small" style="margin-bottom:10px">Chạm vào ảnh để phóng to toàn màn hình.</p>
             ${
               assets.length
                 ? `<div class="gallery-grid">
                     ${assets
                       .map(
                         (a, i) => `
-                      <button class="gallery-tile" type="button" data-img-idx="${i}">
+                      <button class="gallery-tile reveal" style="--reveal-delay:${Math.min((i % 8) * 35, 245)}ms" type="button" data-img-idx="${i}">
                         <img src="${apiUrl(a.file_url)}" alt="${escapeHtml(topic.title)} - Ảnh ${i + 1}" loading="lazy" />
                       </button>`
                       )
@@ -458,6 +559,8 @@ async function renderTopicDetail(topicId) {
                 : `<p class="muted">Chủ đề này hiện chưa có hình ảnh.</p>`
             }
           </section>
+
+          ${storiesHtml}
 
           <div class="topic-pager">
             ${
@@ -485,7 +588,7 @@ async function renderTopicDetail(topicId) {
             <h4>Tìm hiểu thêm về chủ đề này</h4>
           </div>
           <p class="muted small" style="margin:0">
-            Đặt câu hỏi về hiện vật, niên đại hoặc câu chuyện lịch sử liên quan đến khu trưng bày này.
+            Cần tóm tắt nhanh hay hỏi sâu về một hiện vật cụ thể? Hỏi ngay trợ lý AI của bảo tàng.
           </p>
           <button id="ask-topic-btn" class="btn btn--copper" type="button">${ICONS.spark}<span>Đặt câu hỏi ngay</span></button>
           <a href="museum://topic/${encodeURIComponent(topic.id)}" class="btn btn--outline btn--sm">Mở trên ứng dụng</a>
@@ -500,6 +603,45 @@ async function renderTopicDetail(topicId) {
         </aside>
       </div>
     `;
+
+    // Wire story accordion cards
+    const storyCards = Array.from(document.querySelectorAll('[data-story-card]'));
+    const toggleAllBtn = document.getElementById('toggle-all-stories');
+
+    function setCardOpen(card, open) {
+      card.classList.toggle('is-open', open);
+      const trigger = card.querySelector('.story-accordion__trigger');
+      const hint = card.querySelector('[data-story-hint]');
+      if (trigger) trigger.setAttribute('aria-expanded', String(open));
+      if (hint) hint.textContent = open ? 'Đang mở · Bấm để thu gọn' : 'Bấm để đọc chi tiết';
+    }
+
+    function syncToggleAllLabel() {
+      if (!toggleAllBtn) return;
+      const allOpen = storyCards.length > 0 && storyCards.every((c) => c.classList.contains('is-open'));
+      toggleAllBtn.textContent = allOpen ? 'Thu gọn tất cả' : 'Mở tất cả';
+    }
+
+    storyCards.forEach((card) => {
+      card.querySelector('.story-accordion__trigger')?.addEventListener('click', () => {
+        setCardOpen(card, !card.classList.contains('is-open'));
+        syncToggleAllLabel();
+      });
+      card.querySelector('.story-collapse-btn')?.addEventListener('click', () => {
+        setCardOpen(card, false);
+        syncToggleAllLabel();
+        card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    });
+
+    toggleAllBtn?.addEventListener('click', () => {
+      const shouldOpen = !storyCards.every((c) => c.classList.contains('is-open'));
+      storyCards.forEach((c) => setCardOpen(c, shouldOpen));
+      syncToggleAllLabel();
+    });
+
+    observeReveals();
+    updateScrollProgress();
 
     document.getElementById('hero-img')?.addEventListener('click', () => openLightbox(lightboxItems, 0));
     document.querySelectorAll('[data-img-idx]').forEach((btn) => {
@@ -655,7 +797,13 @@ function paintMessages() {
     .join('');
 
   if (state.chatLoading) {
-    box.insertAdjacentHTML('beforeend', `<div class="bubble bubble--bot muted">Đang tra cứu tư liệu bảo tàng...</div>`);
+    box.insertAdjacentHTML(
+      'beforeend',
+      `<div class="bubble bubble--bot muted typing-bubble">
+        <span class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span>Đang tra cứu tư liệu bảo tàng...</span>
+      </div>`
+    );
   }
 
   box.querySelectorAll('[data-chat-img]').forEach((img) => {
@@ -813,6 +961,11 @@ function parseRoute() {
 
 function handleRoute() {
   const route = parseRoute();
+  appEl.classList.remove('view-enter');
+  void appEl.offsetWidth;
+  appEl.classList.add('view-enter');
+  updateScrollProgress();
+
   if (route.page === 'topic') {
     renderTopicDetail(route.id);
   } else if (route.page === 'chat') {
