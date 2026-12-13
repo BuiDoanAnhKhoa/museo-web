@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     rag_embedding_include_context: bool = True
     rag_hybrid_alpha: float = 0.7
     rag_min_rerank_score: float = 0.05
+    chat_rate_limit_per_minute: int = 15
+    ai_timeout_seconds: int = 20
     cors_origins: list[str] = []
 
     @model_validator(mode="after")

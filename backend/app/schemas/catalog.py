@@ -103,6 +103,25 @@ class ExhibitOut(OrmSchema):
 
 
 class QrResult(BaseModel):
-    kind: Literal["exhibit", "topic"]
+    kind: Literal["exhibit", "topic", "checkpoint"]
     id: str
     detail_url: str
+
+
+class TopicAdminPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    summary: str | None = Field(default=None, min_length=1, max_length=2000)
+    materials_notes: str | None = Field(default=None, max_length=2000)
+    review_status: Literal["needs_review", "verified"] | None = None
+
+
+class AuditLogOut(OrmSchema):
+    id: int
+    actor: str
+    action: str
+    entity_type: str
+    entity_id: str
+    version: int
+    source: str
+    summary: str
+    created_at: datetime

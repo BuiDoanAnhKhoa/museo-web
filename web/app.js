@@ -14,6 +14,7 @@ const ICONS = {
   send: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>`,
   chevronDown: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`,
   zoom: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M11 8v6M8 11h6"/></svg>`,
+  compass: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>`,
 };
 
 const state = {
@@ -591,6 +592,7 @@ async function renderTopicDetail(topicId) {
             Cần tóm tắt nhanh hay hỏi sâu về một hiện vật cụ thể? Hỏi ngay trợ lý AI của bảo tàng.
           </p>
           <button id="ask-topic-btn" class="btn btn--copper" type="button">${ICONS.spark}<span>Đặt câu hỏi ngay</span></button>
+          <a href="#/navigate?to_topic=${encodeURIComponent(topic.id)}" class="btn btn--outline btn--sm">${ICONS.compass}<span>Chỉ đường tới khu này</span></a>
           <a href="museum://topic/${encodeURIComponent(topic.id)}" class="btn btn--outline btn--sm">Mở trên ứng dụng</a>
 
           <div style="border-top:1px solid var(--border);padding-top:14px;text-align:center">
@@ -915,6 +917,9 @@ function renderQrPage() {
         const exhibit = await fetchJson(`/api/v1/exhibits/${encodeURIComponent(data.id)}`);
         showToast(`Đã mở ${data.id}`);
         window.location.hash = `#/topics/${encodeURIComponent(exhibit.topic_id)}`;
+      } else if (data.kind === 'checkpoint') {
+        showToast(`Đã xác định điểm mốc ${data.id}`);
+        window.location.hash = `#/navigate?from=${encodeURIComponent(data.id)}`;
       }
     } catch (err) {
       statusEl.textContent = `Không tìm thấy mã phù hợp: ${err.message}`;
@@ -944,19 +949,510 @@ function renderQrPage() {
   });
 }
 
+// ---------- Section 3.7: Checkpoint Navigation ----------
+async function renderNavigate(params = {}) {
+  setActiveNav('navigate');
+  appEl.innerHTML = `<div class="state-box">Đang tải sơ đồ điểm mốc bảo tàng...</div>`;
+
+  try {
+    await ensureCatalog().catch(() => {});
+    const cpData = await fetchJson('/api/v1/navigation/checkpoints');
+    const checkpoints = cpData.items || [];
+    const defaultFrom = params.from && checkpoints.some((c) => c.id === params.from) ? params.from : 'CP01';
+    const defaultTopic = params.to_topic || '';
+    const defaultTo = params.to && checkpoints.some((c) => c.id === params.to) ? params.to : 'CP04';
+
+    appEl.innerHTML = `
+      <div class="nav-layout">
+        <section class="nav-card">
+          <div class="eyebrow">SƠ ĐỒ & CHỈ ĐƯỜNG</div>
+          <h2>Tìm lối đi trong bảo tàng</h2>
+          <p class="muted small" style="margin-top:0">
+            Chọn vị trí bạn đang đứng và khu vực hoặc chủ đề muốn đến để xem hướng dẫn di chuyển từng bước.
+          </p>
+
+          <form id="nav-form">
+            <div class="field-group">
+              <label for="nav-from">Điểm xuất phát (Vị trí của bạn)</label>
+              <select id="nav-from" class="field-select">
+                ${checkpoints
+                  .map(
+                    (c) =>
+                      `<option value="${escapeHtml(c.id)}" ${c.id === defaultFrom ? 'selected' : ''}>${escapeHtml(c.floor)} — ${escapeHtml(c.name)}</option>`
+                  )
+                  .join('')}
+              </select>
+            </div>
+
+            <div class="field-group">
+              <label for="nav-to-topic">Đi tới Chủ đề trưng bày (tùy chọn)</label>
+              <select id="nav-to-topic" class="field-select">
+                <option value="">-- Chọn theo điểm mốc bên dưới --</option>
+                ${state.topics
+                  .map(
+                    (t) =>
+                      `<option value="${escapeHtml(t.id)}" ${t.id === defaultTopic ? 'selected' : ''}>${escapeHtml(t.title)}</option>`
+                  )
+                  .join('')}
+              </select>
+            </div>
+
+            <div class="field-group" id="nav-to-cp-wrap">
+              <label for="nav-to-cp">Hoặc chọn trực tiếp Khu / Điểm mốc</label>
+              <select id="nav-to-cp" class="field-select">
+                ${checkpoints
+                  .map(
+                    (c) =>
+                      `<option value="${escapeHtml(c.id)}" ${c.id === defaultTo ? 'selected' : ''}>${escapeHtml(c.floor)} — ${escapeHtml(c.name)}</option>`
+                  )
+                  .join('')}
+              </select>
+            </div>
+
+            <button class="btn btn--copper" type="submit" style="width:100%">${ICONS.compass}<span>Xem chỉ dẫn lộ trình</span></button>
+          </form>
+
+          <div class="disclaimer-box">
+            <strong>Lưu ý phạm vi:</strong> ${escapeHtml(cpData.disclaimer)}
+          </div>
+        </section>
+
+        <section class="nav-card">
+          <div id="nav-route-output">
+            <p class="muted">Đang tính toán lộ trình...</p>
+          </div>
+
+          <div style="margin-top:22px;padding-top:18px;border-top:1px solid var(--border)">
+            <div class="eyebrow">CÁC ĐIỂM MỐC THEO TẦNG</div>
+            <div class="floor-list">
+              ${checkpoints
+                .map(
+                  (c) => `
+                <button type="button" class="cp-chip" data-pick-cp="${escapeHtml(c.id)}">
+                  <span class="pill">${escapeHtml(c.floor)} · ${escapeHtml(c.id)}</span>
+                  <strong>${escapeHtml(c.name)}</strong>
+                  <span>${escapeHtml(c.zone)}</span>
+                </button>`
+                )
+                .join('')}
+            </div>
+          </div>
+        </section>
+      </div>
+    `;
+
+    const fromEl = document.getElementById('nav-from');
+    const topicEl = document.getElementById('nav-to-topic');
+    const cpEl = document.getElementById('nav-to-cp');
+    const outEl = document.getElementById('nav-route-output');
+
+    async function loadRoute() {
+      const fromId = fromEl.value;
+      const toTopic = topicEl.value;
+      const toCp = cpEl.value;
+      const qs = toTopic
+        ? `from_id=${encodeURIComponent(fromId)}&to_topic_id=${encodeURIComponent(toTopic)}`
+        : `from_id=${encodeURIComponent(fromId)}&to_id=${encodeURIComponent(toCp)}`;
+
+      outEl.innerHTML = `<p class="muted">Đang tìm tuyến ngắn nhất...</p>`;
+      try {
+        const route = await fetchJson(`/api/v1/navigation/route?${qs}`);
+        const minsText =
+          route.estimated_seconds === 0
+            ? 'Đã tới nơi'
+            : route.estimated_seconds < 60
+              ? `~${route.estimated_seconds} giây đi bộ`
+              : `~${Math.max(1, Math.round(route.estimated_seconds / 60))} phút đi bộ`;
+        const targetTopicObj = route.to_topic_id ? state.topics.find((t) => t.id === route.to_topic_id) : null;
+
+        outEl.innerHTML = `
+          <div class="route-summary">
+            <div>
+              <div class="eyebrow">LỘ TRÌNH ĐỀ XUẤT</div>
+              <h3 style="margin:4px 0 0;font-family:var(--font-serif);font-size:1.45rem;color:var(--copper-bright)">
+                ${escapeHtml(route.from_checkpoint.floor)} → ${escapeHtml(route.to_checkpoint.floor)}
+              </h3>
+              ${
+                targetTopicObj
+                  ? `<div class="small muted" style="margin-top:4px">Đích đến: <strong style="color:var(--text)">${escapeHtml(targetTopicObj.title)}</strong> (${escapeHtml(route.to_checkpoint.name)})</div>`
+                  : `<div class="small muted" style="margin-top:4px">Đích đến: <strong style="color:var(--text)">${escapeHtml(route.to_checkpoint.name)}</strong></div>`
+              }
+            </div>
+            <span class="pill">${escapeHtml(minsText)}</span>
+          </div>
+
+          <div class="route-timeline">
+            ${route.steps
+              .map(
+                (st, idx) => `
+              <div class="route-step" style="animation-delay:${idx * 65}ms">
+                <div class="route-step__head">
+                  <span>BƯỚC ${st.step} · ${escapeHtml(st.floor)}</span>
+                  ${st.estimated_seconds ? `<span>~${st.estimated_seconds}s</span>` : ''}
+                </div>
+                <p>${escapeHtml(st.instruction)}</p>
+              </div>`
+              )
+              .join('')}
+          </div>
+
+          ${
+            targetTopicObj
+              ? `<div style="margin-top:16px">
+                  <a href="#/topics/${encodeURIComponent(targetTopicObj.id)}" class="btn btn--outline btn--sm">Mở trang thuyết minh chủ đề →</a>
+                </div>`
+              : ''
+          }
+        `;
+      } catch (err) {
+        outEl.innerHTML = `<div class="state-box">Không thể tính lộ trình: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    document.getElementById('nav-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      loadRoute();
+    });
+    fromEl.addEventListener('change', loadRoute);
+    topicEl.addEventListener('change', loadRoute);
+    cpEl.addEventListener('change', () => {
+      topicEl.value = '';
+      loadRoute();
+    });
+
+    document.querySelectorAll('[data-pick-cp]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        topicEl.value = '';
+        cpEl.value = btn.dataset.pickCp;
+        loadRoute();
+      });
+    });
+
+    await loadRoute();
+  } catch (err) {
+    appEl.innerHTML = `<div class="state-box">Không tải được sơ đồ chỉ đường: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+// ---------- Section 3.6: Minimal Admin & Audit Console (/admin) ----------
+async function renderAdmin() {
+  setActiveNav('');
+  let adminKey = sessionStorage.getItem('museo_admin_key') || '';
+  let adminActor = sessionStorage.getItem('museo_admin_actor') || 'Quản trị viên';
+  let activeTab = 'overview';
+
+  function adminHeaders(extra = {}) {
+    return {
+      'X-Admin-Key': adminKey,
+      'X-Admin-Actor': encodeURIComponent(adminActor),
+      'X-Admin-Source': 'admin_web_console',
+      ...extra,
+    };
+  }
+
+  async function adminFetch(path, options = {}) {
+    const headers = adminHeaders(options.headers || {});
+    return fetchJson(path, { ...options, headers });
+  }
+
+  function paintLogin(errorMsg = '') {
+    appEl.innerHTML = `
+      <div class="admin-card" style="max-width:480px;margin:24px auto">
+        <div class="eyebrow">QUẢN TRỊ NỘI DUNG (MỤC 3.6)</div>
+        <h2>Đăng nhập trang Admin</h2>
+        <p class="muted small">
+          Khóa quản trị (<code>ADMIN_API_KEY</code>) chỉ lưu tạm trong phiên trình duyệt hiện tại, không lưu trong mã nguồn hay Git.
+        </p>
+        ${errorMsg ? `<div class="bubble bubble--error" style="max-width:100%;margin-bottom:14px">${escapeHtml(errorMsg)}</div>` : ''}
+        <form id="admin-login-form">
+          <div class="field-group">
+            <label for="adm-actor">Tên người biên tập (ghi vào Audit Log)</label>
+            <input id="adm-actor" class="field-input" type="text" required value="${escapeHtml(adminActor)}" placeholder="VD: Bùi Đoàn Anh Khoa" />
+          </div>
+          <div class="field-group">
+            <label for="adm-key">Khóa quản trị (X-Admin-Key)</label>
+            <input id="adm-key" class="field-input" type="password" required placeholder="Nhập ADMIN_API_KEY trên server..." autocomplete="off" />
+          </div>
+          <button class="btn btn--copper" type="submit" style="width:100%">Xác thực & Mở bảng quản trị</button>
+        </form>
+      </div>
+    `;
+    document.getElementById('admin-login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      adminActor = document.getElementById('adm-actor').value.trim() || 'Quản trị viên';
+      adminKey = document.getElementById('adm-key').value.trim();
+      try {
+        await adminFetch('/api/v1/admin/overview');
+        sessionStorage.setItem('museo_admin_key', adminKey);
+        sessionStorage.setItem('museo_admin_actor', adminActor);
+        showToast('Đăng nhập quản trị thành công!');
+        paintDashboard();
+      } catch (err) {
+        adminKey = '';
+        paintLogin(err.message || 'Khóa quản trị không hợp lệ hoặc chưa cấu hình ADMIN_API_KEY trên server.');
+      }
+    });
+  }
+
+  async function paintDashboard() {
+    appEl.innerHTML = `
+      <div class="admin-card">
+        <div class="back-row" style="margin-bottom:14px">
+          <div>
+            <div class="eyebrow">QUẢN TRỊ & KIỂM DUYỆT BẢO TÀNG</div>
+            <h2 style="margin:4px 0 0">Bảng điều khiển Admin</h2>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <span class="pill">Biên tập: ${escapeHtml(adminActor)}</span>
+            <button id="admin-logout" class="btn btn--outline btn--xs" type="button">Đăng xuất</button>
+          </div>
+        </div>
+
+        <div class="admin-tabs">
+          <button class="chip ${activeTab === 'overview' ? 'active' : ''}" data-atab="overview" type="button">Tổng quan & RAG</button>
+          <button class="chip ${activeTab === 'topics' ? 'active' : ''}" data-atab="topics" type="button">Chủ đề (38)</button>
+          <button class="chip ${activeTab === 'exhibits' ? 'active' : ''}" data-atab="exhibits" type="button">Hiện vật (Exhibits)</button>
+          <button class="chip ${activeTab === 'audit' ? 'active' : ''}" data-atab="audit" type="button">Nhật ký chỉnh sửa (Audit)</button>
+        </div>
+
+        <div id="admin-body"><p class="muted">Đang tải dữ liệu...</p></div>
+      </div>
+    `;
+
+    document.getElementById('admin-logout').addEventListener('click', () => {
+      sessionStorage.removeItem('museo_admin_key');
+      adminKey = '';
+      showToast('Đã đăng xuất phiên quản trị');
+      paintLogin();
+    });
+
+    document.querySelectorAll('[data-atab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeTab = btn.dataset.atab;
+        paintDashboard();
+      });
+    });
+
+    const bodyEl = document.getElementById('admin-body');
+
+    try {
+      if (activeTab === 'overview') {
+        const ov = await adminFetch('/api/v1/admin/overview');
+        const rag = ov.rag_index || {};
+        const ragOk = rag.status === 'ok' && rag.hash_match;
+        bodyEl.innerHTML = `
+          <div class="admin-stats">
+            <div class="stat-tile"><strong>${ov.topics.total}</strong><span>Chủ đề (verified: ${ov.topics.by_status.verified || 0}, chờ duyệt: ${ov.topics.by_status.needs_review || 0})</span></div>
+            <div class="stat-tile"><strong>${ov.assets.total}</strong><span>Ảnh hiện vật (verified: ${ov.assets.by_status.verified || 0})</span></div>
+            <div class="stat-tile"><strong>${ov.exhibits.total}</strong><span>Hiện vật quản trị (đang hiển thị: ${ov.exhibits.published})</span></div>
+            <div class="stat-tile"><strong>${ov.audit_logs_total}</strong><span>Bản ghi Nhật ký Audit</span></div>
+          </div>
+
+          <div class="admin-row">
+            <div class="admin-row__top">
+              <strong>Kiểm tra tính toàn vẹn chỉ mục RAG (Mục 3.8)</strong>
+              <span class="status-badge ${ragOk ? 'status-badge--ok' : 'status-badge--warn'}">${ragOk ? 'Khớp SHA-256 · Sẵn sàng' : 'Cần kiểm tra'}</span>
+            </div>
+            <div class="small muted">
+              Phạm vi: <strong>${escapeHtml(rag.scope || 'verified')}</strong> ·
+              Đoạn đã duyệt: <strong>${rag.chunks || 0}</strong> ·
+              Vector embeddings: <strong>${rag.vectors || 0}</strong> ·
+              SHA-256 prefix: <code>${escapeHtml(rag.source_sha256_prefix || 'N/A')}</code>
+            </div>
+          </div>
+        `;
+      } else if (activeTab === 'topics') {
+        const data = await adminFetch('/api/v1/admin/topics?limit=50&offset=0');
+        bodyEl.innerHTML = `
+          <div class="admin-list">
+            ${(data.items || [])
+              .map(
+                (t) => `
+              <div class="admin-row" data-adm-topic="${escapeHtml(t.id)}">
+                <div class="admin-row__top">
+                  <strong>${escapeHtml(t.id)} — ${escapeHtml(t.title)}</strong>
+                  <span class="status-badge ${t.review_status === 'verified' ? 'status-badge--ok' : 'status-badge--warn'}">${escapeHtml(t.review_status)}</span>
+                </div>
+                <textarea class="field-textarea" data-t-summary>${escapeHtml(t.summary)}</textarea>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                  <select class="field-select" style="width:auto" data-t-status>
+                    <option value="needs_review" ${t.review_status === 'needs_review' ? 'selected' : ''}>needs_review</option>
+                    <option value="verified" ${t.review_status === 'verified' ? 'selected' : ''}>verified</option>
+                  </select>
+                  <button class="btn btn--outline btn--xs" data-save-topic type="button">Lưu & Ghi Audit</button>
+                </div>
+              </div>`
+              )
+              .join('')}
+          </div>
+        `;
+        bodyEl.querySelectorAll('[data-save-topic]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const row = btn.closest('[data-adm-topic]');
+            const tid = row.dataset.admTopic;
+            const summary = row.querySelector('[data-t-summary]').value.trim();
+            const review_status = row.querySelector('[data-t-status]').value;
+            try {
+              await adminFetch(`/api/v1/admin/topics/${encodeURIComponent(tid)}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ summary, review_status }),
+              });
+              showToast(`Đã cập nhật ${tid} và ghi nhật ký Audit!`);
+              paintDashboard();
+            } catch (err) {
+              showToast(`Lỗi: ${err.message}`);
+            }
+          });
+        });
+      } else if (activeTab === 'exhibits') {
+        await ensureCatalog().catch(() => {});
+        const data = await adminFetch('/api/v1/admin/exhibits?limit=50&offset=0');
+        bodyEl.innerHTML = `
+          <form id="create-exhibit-form" class="admin-row" style="margin-bottom:16px">
+            <strong>Thêm hiện vật mới (Exhibit)</strong>
+            <div class="admin-form-grid">
+              <input class="field-input" id="ex-id" required placeholder="Mã (VD: EX001)" pattern="^[A-Z][A-Z0-9_-]{1,63}$" />
+              <select class="field-select" id="ex-topic">
+                ${state.topics.map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.id)} — ${escapeHtml(t.title)}</option>`).join('')}
+              </select>
+              <input class="field-input" id="ex-name" required placeholder="Tên hiện vật (VD: Mặt ngói Kala thế kỷ VIII)" />
+              <input class="field-input" id="ex-floor" placeholder="Tầng / Khu (VD: Tầng 2 - Nhóm 2)" />
+            </div>
+            <textarea class="field-textarea" id="ex-desc" required placeholder="Mô tả hiện vật đã xác minh..."></textarea>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+              <select class="field-select" id="ex-status" style="width:auto">
+                <option value="verified">verified (Đã kiểm duyệt)</option>
+                <option value="needs_review">needs_review (Chờ duyệt)</option>
+              </select>
+              <label class="small" style="display:inline-flex;gap:6px;align-items:center">
+                <input type="checkbox" id="ex-pub" checked /> Xuất bản công khai (chỉ bật khi verified)
+              </label>
+              <button class="btn btn--copper btn--sm" type="submit">Tạo hiện vật & Ghi Audit</button>
+            </div>
+          </form>
+
+          <div class="admin-list">
+            ${
+              (data.items || []).length
+                ? data.items
+                    .map(
+                      (ex) => `
+                <div class="admin-row">
+                  <div class="admin-row__top">
+                    <strong>${escapeHtml(ex.id)} — ${escapeHtml(ex.name)}</strong>
+                    <div style="display:flex;gap:6px">
+                      <span class="status-badge ${ex.review_status === 'verified' ? 'status-badge--ok' : 'status-badge--warn'}">${escapeHtml(ex.review_status)}</span>
+                      <span class="pill">${ex.is_published ? 'Đang hiển thị' : 'Nháp'}</span>
+                    </div>
+                  </div>
+                  <div class="small muted">Chủ đề: ${escapeHtml(ex.topic_id)} ${ex.floor ? `· ${escapeHtml(ex.floor)}` : ''} · QR: <code>${escapeHtml(ex.qr_payload)}</code></div>
+                  <p class="small" style="margin:0;color:var(--text-soft)">${escapeHtml(ex.description)}</p>
+                </div>`
+                    )
+                    .join('')
+                : `<p class="muted small">Chưa có bản ghi hiện vật riêng nào. Bạn có thể tạo thử ngay ở khung phía trên để demo quản trị và Audit Log.</p>`
+            }
+          </div>
+        `;
+        document.getElementById('create-exhibit-form').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const review_status = document.getElementById('ex-status').value;
+          const is_published = review_status === 'verified' && document.getElementById('ex-pub').checked;
+          const payload = {
+            id: document.getElementById('ex-id').value.trim().toUpperCase(),
+            topic_id: document.getElementById('ex-topic').value,
+            name: document.getElementById('ex-name').value.trim(),
+            description: document.getElementById('ex-desc').value.trim(),
+            floor: document.getElementById('ex-floor').value.trim() || null,
+            review_status,
+            is_published,
+            asset_ids: [],
+          };
+          try {
+            await adminFetch('/api/v1/admin/exhibits', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+            showToast(`Đã tạo ${payload.id} và ghi nhật ký Audit!`);
+            paintDashboard();
+          } catch (err) {
+            showToast(`Lỗi: ${err.message}`);
+          }
+        });
+      } else if (activeTab === 'audit') {
+        const data = await adminFetch('/api/v1/admin/audit-logs?limit=50&offset=0');
+        bodyEl.innerHTML = `
+          <div class="admin-list">
+            ${
+              (data.items || []).length
+                ? data.items
+                    .map(
+                      (log) => `
+                <div class="admin-row">
+                  <div class="admin-row__top">
+                    <strong>[${escapeHtml(log.action.toUpperCase())}] ${escapeHtml(log.entity_type)} · ${escapeHtml(log.entity_id)} (v${log.version})</strong>
+                    <span class="small muted">${new Date(log.created_at).toLocaleString('vi-VN')}</span>
+                  </div>
+                  <div class="small muted">Người thực hiện: <strong style="color:var(--copper-bright)">${escapeHtml(log.actor)}</strong> · Nguồn: <code>${escapeHtml(log.source)}</code></div>
+                  <div class="small" style="color:var(--text-soft)">${escapeHtml(log.summary)}</div>
+                </div>`
+                    )
+                    .join('')
+                : `<p class="muted small">Chưa có thao tác biên tập nào được ghi nhận.</p>`
+            }
+          </div>
+        `;
+      }
+    } catch (err) {
+      if (err.status === 401 || err.status === 503) {
+        sessionStorage.removeItem('museo_admin_key');
+        adminKey = '';
+        paintLogin(err.message);
+      } else {
+        bodyEl.innerHTML = `<div class="state-box">Lỗi tải dữ liệu quản trị: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+  }
+
+  if (!adminKey) {
+    paintLogin();
+  } else {
+    paintDashboard();
+  }
+}
+
 // ---------- Router ----------
+function parseQueryParams(str = '') {
+  const out = {};
+  const qIndex = str.indexOf('?');
+  if (qIndex === -1) return out;
+  const sp = new URLSearchParams(str.slice(qIndex + 1));
+  for (const [k, v] of sp.entries()) out[k] = v;
+  return out;
+}
+
 function parseRoute() {
   const hash = window.location.hash.replace(/^#/, '');
   if (hash) {
-    const m = hash.match(/^\/topics\/(TOPIC\d{3})\/?$/i);
-    if (m) return { page: 'topic', id: m[1].toUpperCase() };
-    if (hash.startsWith('/chat')) return { page: 'chat' };
-    if (hash.startsWith('/qr')) return { page: 'qr' };
-    return { page: 'home' };
+    const cleanPath = hash.split('?')[0];
+    const params = parseQueryParams(hash);
+    const m = cleanPath.match(/^\/topics\/(TOPIC\d{3})\/?$/i);
+    if (m) return { page: 'topic', id: m[1].toUpperCase(), params };
+    if (cleanPath.startsWith('/navigate')) return { page: 'navigate', params };
+    if (cleanPath.startsWith('/admin')) return { page: 'admin', params };
+    if (cleanPath.startsWith('/chat')) return { page: 'chat', params };
+    if (cleanPath.startsWith('/qr')) return { page: 'qr', params };
+    return { page: 'home', params };
   }
-  const pathMatch = window.location.pathname.match(/^\/topics\/(TOPIC\d{3})\/?$/i);
-  if (pathMatch) return { page: 'topic', id: pathMatch[1].toUpperCase() };
-  return { page: 'home' };
+  const path = window.location.pathname;
+  const params = parseQueryParams(window.location.search);
+  const pathMatch = path.match(/^\/topics\/(TOPIC\d{3})\/?$/i);
+  if (pathMatch) return { page: 'topic', id: pathMatch[1].toUpperCase(), params };
+  if (path.startsWith('/navigate')) return { page: 'navigate', params };
+  if (path.startsWith('/admin')) return { page: 'admin', params };
+  return { page: 'home', params };
 }
 
 function handleRoute() {
@@ -968,6 +1464,10 @@ function handleRoute() {
 
   if (route.page === 'topic') {
     renderTopicDetail(route.id);
+  } else if (route.page === 'navigate') {
+    renderNavigate(route.params);
+  } else if (route.page === 'admin') {
+    renderAdmin();
   } else if (route.page === 'chat') {
     renderChat();
   } else if (route.page === 'qr') {

@@ -14,8 +14,10 @@ from starlette.responses import JSONResponse
 from app.api.catalog import router as catalog_router
 from app.api.chat import router as chat_router
 from app.api.exhibits import admin_router, router as exhibit_router
+from app.api.navigation import router as navigation_router
 from app.core.config import Settings, get_settings
 from app.db.session import make_engine
+from app.services.rag.health import cached_rag_index_integrity
 
 logger = logging.getLogger(__name__)
 
@@ -57,11 +59,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
         except SQLAlchemyError:
             raise HTTPException(503, "Database is unavailable or migrations have not been applied")
-        return {"status": "ok", "database": "ok", "migration": revision}
+        rag_index = cached_rag_index_integrity(str(settings.dataset_dir))
+        return {
+            "status": "ok",
+            "database": "ok",
+            "migration": revision,
+            "rag_index": rag_index,
+        }
 
     app.include_router(catalog_router, prefix="/api/v1")
     app.include_router(chat_router, prefix="/api/v1")
     app.include_router(exhibit_router, prefix="/api/v1")
+    app.include_router(navigation_router, prefix="/api/v1")
     app.include_router(admin_router, prefix="/api/v1")
 
     web_candidates = [
@@ -74,6 +83,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         @app.get("/", include_in_schema=False)
         @app.get("/topics/{topic_id}", include_in_schema=False)
+        @app.get("/navigate", include_in_schema=False)
+        @app.get("/admin", include_in_schema=False)
         def serve_web_app(topic_id: str | None = None):
             return FileResponse(web_dir / "index.html")
 
