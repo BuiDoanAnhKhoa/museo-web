@@ -73,9 +73,9 @@ function escapeHtml(str = '') {
 }
 
 function formatBotText(str = '') {
-  // Strip internal RAG chunk IDs (e.g. [DOC001_v1_001], [CUR_TOPIC005_01_v1_002]) for a natural visitor experience
+  // Strip ALL internal RAG chunk citations (e.g. [DOC001_v1_001], [CUR_TOPIC005_01_v1_002], [TOPIC005]) case-insensitively
   const cleaned = String(str)
-    .replace(/\s*\[(?:DOC|CUR_TOPIC)[A-Z0-9_,\s-]*\]/g, '')
+    .replace(/\s*\[(?:DOC|CUR_TOPIC|TOPIC)[A-Za-z0-9_,\s-]*\]/gi, '')
     .replace(/\s+([.,;:!?])/g, '$1')
     .replace(/[ \t]{2,}/g, ' ')
     .trim();
@@ -268,8 +268,41 @@ document.getElementById('copy-page-link').addEventListener('click', async () => 
   }
 });
 
+let heroRotationTimer = null;
+
+function animateCountUp(el, target, duration = 900) {
+  if (!el || !Number.isFinite(target)) return;
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    el.textContent = String(target);
+    return;
+  }
+  const start = performance.now();
+  function tick(now) {
+    const t = Math.min(1, (now - start) / duration);
+    const eased = t === 1 ? 1 : 1 - Math.pow(2, -10 * t);
+    el.textContent = String(Math.round(eased * target));
+    if (t < 1) requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+
+function attachCardSpotlight(container) {
+  if (!container || window.matchMedia?.('(hover: none)').matches) return;
+  container.querySelectorAll('.topic-card').forEach((card) => {
+    card.addEventListener('pointermove', (e) => {
+      const rect = card.getBoundingClientRect();
+      card.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+      card.style.setProperty('--my', `${e.clientY - rect.top}px`);
+    });
+  });
+}
+
 // ---------- Views ----------
 async function renderHome() {
+  if (heroRotationTimer) {
+    clearInterval(heroRotationTimer);
+    heroRotationTimer = null;
+  }
   setActiveNav('home');
   appEl.innerHTML = `<div class="state-box">Đang tải danh mục trưng bày...</div>`;
   try {
@@ -285,34 +318,40 @@ async function renderHome() {
     return;
   }
 
-  const featuredIds = ['TOPIC005', 'TOPIC013', 'TOPIC014'];
-  const featured = featuredIds
+  const featuredSets = [
+    ['TOPIC005', 'TOPIC013', 'TOPIC014'],
+    ['TOPIC006', 'TOPIC011', 'TOPIC022'],
+    ['TOPIC008', 'TOPIC027', 'TOPIC037'],
+  ];
+  let setIdx = 0;
+  const featured = featuredSets[0]
     .map((id) => state.topics.find((t) => t.id === id))
     .filter(Boolean);
 
   appEl.innerHTML = `
     <section class="hero">
       <div class="hero__content">
-        <span class="eyebrow">BẢO TÀNG ĐÀ NẴNG</span>
+        <span class="eyebrow eyebrow-live"><span class="live-dot" aria-hidden="true"></span><span>BẢO TÀNG ĐÀ NẴNG · TRIỂN LÃM SỐ</span></span>
         <h1 class="hero__title">Khám phá <em>di sản Đà Nẵng</em> theo cách của riêng bạn</h1>
         <p class="hero__desc">
           Tra cứu 38 chủ đề trưng bày, chiêm ngưỡng tư liệu ảnh gốc và trò chuyện cùng trợ lý thuyết minh ngay trong hành trình tham quan.
         </p>
         <div class="hero__actions">
           <a href="#/chat" class="btn btn--copper">${ICONS.spark}<span>Hỏi trợ lý thuyết minh</span></a>
+          <a href="#/navigate" class="btn btn--outline">${ICONS.compass}<span>Chỉ đường bảo tàng</span></a>
           <a href="#/qr" class="btn btn--outline">${ICONS.qr}<span>Mở bằng mã QR</span></a>
         </div>
         <div class="hero__stats">
-          <div class="stat-tile"><strong>${state.groups.length}</strong><span>Nhóm trưng bày</span></div>
-          <div class="stat-tile"><strong>${state.topics.length}</strong><span>Chủ đề lịch sử</span></div>
-          <div class="stat-tile"><strong>236</strong><span>Ảnh tư liệu</span></div>
+          <div class="stat-tile"><strong data-count-to="${state.groups.length}">0</strong><span>Nhóm trưng bày</span></div>
+          <div class="stat-tile"><strong data-count-to="${state.topics.length}">0</strong><span>Chủ đề lịch sử</span></div>
+          <div class="stat-tile"><strong data-count-to="236">0</strong><span>Ảnh tư liệu</span></div>
         </div>
       </div>
 
-      <div class="hero__visual">
+      <div class="hero__visual" id="hero-visual">
         ${
           featured[0]
-            ? `<a class="hero__frame" href="#/topics/${featured[0].id}" data-hero-topic="${featured[0].id}">
+            ? `<a class="hero__frame" href="#/topics/${featured[0].id}" data-hero-slot="0" data-hero-topic="${featured[0].id}">
                 <div class="hero__frame-caption">${escapeHtml(featured[0].title)}</div>
               </a>`
             : ''
@@ -321,7 +360,7 @@ async function renderHome() {
           ${featured
             .slice(1, 3)
             .map(
-              (t) => `<a class="hero__frame" href="#/topics/${t.id}" data-hero-topic="${t.id}">
+              (t, idx) => `<a class="hero__frame" href="#/topics/${t.id}" data-hero-slot="${idx + 1}" data-hero-topic="${t.id}">
                 <div class="hero__frame-caption">${escapeHtml(t.title)}</div>
               </a>`
             )
@@ -355,16 +394,57 @@ async function renderHome() {
     <div id="topic-grid" class="topic-grid"></div>
   `;
 
-  document.querySelectorAll('[data-hero-topic]').forEach((frame) => {
-    const id = frame.dataset.heroTopic;
-    fetchCoverUrl(id).then((url) => {
-      if (!url || !document.body.contains(frame)) return;
-      const img = document.createElement('img');
-      img.src = url;
-      img.alt = id;
-      frame.insertBefore(img, frame.firstChild);
-    });
+  // Animated count-up for hero stats
+  document.querySelectorAll('[data-count-to]').forEach((el) => {
+    animateCountUp(el, Number(el.dataset.countTo), 950);
   });
+
+  // Load featured hero covers + living crossfade rotation every 7s
+  function paintHeroSlot(el, topic) {
+    if (!el || !topic) return;
+    fetchCoverUrl(topic.id).then((url) => {
+      if (!url || !document.body.contains(el)) return;
+      el.classList.add('is-swapping');
+      setTimeout(() => {
+        if (!document.body.contains(el)) return;
+        el.href = `#/topics/${topic.id}`;
+        el.dataset.heroTopic = topic.id;
+        let img = el.querySelector('img');
+        if (!img) {
+          img = document.createElement('img');
+          el.insertBefore(img, el.firstChild);
+        }
+        img.src = url;
+        img.alt = topic.title;
+        const cap = el.querySelector('.hero__frame-caption');
+        if (cap) cap.textContent = topic.title;
+        requestAnimationFrame(() => el.classList.remove('is-swapping'));
+      }, 240);
+    });
+  }
+
+  document.querySelectorAll('[data-hero-topic]').forEach((frame) => {
+    const topic = state.topics.find((t) => t.id === frame.dataset.heroTopic);
+    if (topic) paintHeroSlot(frame, topic);
+  });
+
+  if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    heroRotationTimer = setInterval(() => {
+      if (!document.getElementById('hero-visual')) {
+        clearInterval(heroRotationTimer);
+        heroRotationTimer = null;
+        return;
+      }
+      setIdx = (setIdx + 1) % featuredSets.length;
+      const nextTopics = featuredSets[setIdx]
+        .map((id) => state.topics.find((t) => t.id === id))
+        .filter(Boolean);
+      nextTopics.forEach((t, slot) => {
+        const el = document.querySelector(`[data-hero-slot="${slot}"]`);
+        if (el) paintHeroSlot(el, t);
+      });
+    }, 7000);
+  }
 
   document.getElementById('topic-search').addEventListener('input', (e) => {
     state.searchQuery = e.target.value;
@@ -412,14 +492,14 @@ function renderTopicGrid() {
       (t, i) => `
       <a class="topic-card reveal" style="--reveal-delay:${Math.min((i % 9) * 40, 280)}ms" href="#/topics/${encodeURIComponent(t.id)}">
         <div class="topic-card__media loading" data-cover-topic="${escapeHtml(t.id)}">
-          <span class="topic-card__tag">${escapeHtml(t.id)}</span>
+          <span class="topic-card__tag">${String(t.catalog_number || i + 1).padStart(2, '0')}</span>
         </div>
         <div class="topic-card__body">
           <div class="topic-card__group">${escapeHtml(groupById.get(t.group_id) || '')}</div>
           <h3 class="topic-card__title">${escapeHtml(t.title)}</h3>
           <p class="topic-card__summary">${escapeHtml(t.summary || 'Đang cập nhật phần giới thiệu.')}</p>
           <div class="topic-card__footer">
-            <span>Xem chi tiết</span>
+            <span>Khám phá chuyên đề</span>
             ${ICONS.arrowRight}
           </div>
         </div>
@@ -429,6 +509,7 @@ function renderTopicGrid() {
 
   observeCoverImages();
   observeReveals();
+  attachCardSpotlight(grid);
 }
 
 async function renderTopicDetail(topicId) {
@@ -794,7 +875,7 @@ function paintMessages() {
               .join('')}
           </div>`
         : '';
-      return `<div class="bubble bubble--bot ${m.error ? 'bubble--error' : ''}">${formatBotText(m.text)}${sourcesHtml}</div>`;
+      return `<div class="bubble bubble--bot ${m.error ? 'bubble--error' : ''}"><div class="bot-badge">${ICONS.spark}<span>Trợ lý Bảo tàng</span></div><div>${formatBotText(m.text)}</div>${sourcesHtml}</div>`;
     })
     .join('');
 

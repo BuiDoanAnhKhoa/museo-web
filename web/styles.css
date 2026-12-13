@@ -2049,6 +2049,254 @@ button, input, select {
   gap: 12px;
 }
 
+/* =========================================================
+   VIP CINEMATIC GALLERY POLISH, SPOTLIGHT GLOW & MOTION
+   ========================================================= */
+
+.ambient-glow {
+  animation: auraDrift 16s ease-in-out infinite alternate;
+}
+
+.ambient-glow--secondary {
+  top: auto;
+  bottom: -240px;
+  left: 18%;
+  width: min(760px, 110vw);
+  height: 420px;
+  background: radial-gradient(ellipse at center, rgba(184, 139, 107, 0.11) 0%, rgba(234, 192, 162, 0.03) 48%, transparent 72%);
+  animation: auraDriftReverse 20s ease-in-out infinite alternate;
+}
+
+@keyframes auraDrift {
+  0% {
+    transform: translateX(-50%) translateY(0) scale(1);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateX(-46%) translateY(28px) scale(1.09);
+    opacity: 1;
+  }
+}
+
+@keyframes auraDriftReverse {
+  0% {
+    transform: translateX(-20%) translateY(0) scale(1);
+    opacity: 0.7;
+  }
+  100% {
+    transform: translateX(12%) translateY(-30px) scale(1.12);
+    opacity: 0.95;
+  }
+}
+
+.film-grain {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0.028;
+  background-image: radial-gradient(rgba(255, 245, 235, 0.7) 0.5px, transparent 0.5px);
+  background-size: 4px 4px;
+}
+
+/* Living Eyebrow Status Dot */
+.eyebrow-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--copper-bright);
+  box-shadow: 0 0 0 0 rgba(244, 212, 188, 0.7);
+  animation: livePulse 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes livePulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(244, 212, 188, 0.65);
+  }
+  70% {
+    box-shadow: 0 0 0 8px rgba(244, 212, 188, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(244, 212, 188, 0);
+  }
+}
+
+/* Hero Luxury Border & Liquid Metallic Shimmer on Italic Title */
+.hero {
+  border-color: rgba(234, 192, 162, 0.22);
+  background:
+    radial-gradient(circle at 12% 15%, rgba(234, 192, 162, 0.11), transparent 44%),
+    linear-gradient(135deg, #1d1815 0%, #12100e 58%, #1c1612 100%);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 236, 220, 0.08);
+}
+
+.hero__title em {
+  background: linear-gradient(110deg, #d7a17b 0%, #fff0e2 35%, #eac0a2 65%, #c78f67 100%);
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: copperTextShimmer 6.5s linear infinite;
+}
+
+@keyframes copperTextShimmer {
+  0% { background-position: 0% center; }
+  100% { background-position: 220% center; }
+}
+
+.stat-tile {
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.28s ease, background-color 0.28s ease;
+}
+
+.stat-tile:hover {
+  transform: translateY(-2px);
+  border-color: rgba(234, 192, 162, 0.36);
+  background: rgba(234, 192, 162, 0.06);
+}
+
+/* Ken Burns Living Motion on Hero Exhibition Frames */
+.hero__frame {
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45);
+  transition: border-color 0.35s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.45s ease;
+}
+
+.hero__frame:hover {
+  border-color: rgba(234, 192, 162, 0.52);
+  transform: translateY(-3px);
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(234, 192, 162, 0.18);
+}
+
+.hero__frame img {
+  animation: kenBurnsSlow 15s ease-in-out infinite alternate;
+  transition: opacity 0.65s ease, transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hero__frame.is-swapping img {
+  opacity: 0;
+}
+
+.hero__stack .hero__frame:nth-child(2) img {
+  animation-delay: -5s;
+}
+
+@keyframes kenBurnsSlow {
+  0% { transform: scale(1) translate3d(0, 0, 0); }
+  100% { transform: scale(1.09) translate3d(-1.5%, -1.5%, 0); }
+}
+
+.hero__frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, rgba(12, 10, 9, 0.78) 0%, rgba(12, 10, 9, 0.14) 48%, transparent 100%);
+  pointer-events: none;
+}
+
+.hero__frame-caption {
+  z-index: 2;
+  border: 1px solid rgba(234, 192, 162, 0.2);
+}
+
+/* Interactive Mouse Spotlight on Topic Cards */
+.topic-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.topic-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    360px circle at var(--mx, 50%) var(--my, 0%),
+    rgba(234, 192, 162, 0.13),
+    transparent 55%
+  );
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.topic-card:hover::before {
+  opacity: 1;
+}
+
+.topic-card__media img {
+  animation: imgRevealSoft 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes imgRevealSoft {
+  from {
+    opacity: 0;
+    transform: scale(1.05);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.topic-card__body {
+  position: relative;
+  z-index: 2;
+}
+
+/* Brand Mark Luxury Glow */
+.brand__mark {
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease, border-color 0.35s ease;
+}
+
+.brand:hover .brand__mark {
+  transform: rotate(-4deg) scale(1.05);
+  border-color: var(--copper-bright);
+  box-shadow: 0 0 22px rgba(234, 192, 162, 0.28);
+}
+
+/* Concierge Bot Label & Refined Source Cards */
+.bot-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--copper);
+  margin-bottom: 6px;
+}
+
+.source-card {
+  transition: border-color 0.24s ease, transform 0.24s ease, background-color 0.24s ease;
+}
+
+.source-card:hover {
+  border-color: rgba(234, 192, 162, 0.36);
+  background: #191613;
+}
+
+.source-card__top a {
+  color: var(--copper);
+  font-size: 0.76rem;
+  white-space: nowrap;
+  transition: color 0.18s ease, transform 0.18s ease;
+}
+
+.source-card__top a:hover {
+  color: var(--copper-bright);
+  transform: translateX(2px);
+}
+
+.chat-form input:focus {
+  box-shadow: 0 0 0 3px rgba(234, 192, 162, 0.12);
+}
+
 @media (min-width: 820px) {
   .nav-layout {
     grid-template-columns: 360px 1fr;
