@@ -1,0 +1,10 @@
+{
+  "name": "Museo — Hướng Dẫn Bảo Tàng Đà Nẵng",
+  "short_name": "Museo",
+  "description": "Trợ lý ảo và thuyết minh thông minh tại Bảo tàng Đà Nẵng (bản Web cho khách tham quan).",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#121212",
+  "theme_color": "#121212",
+  "lang": "vi"
+}

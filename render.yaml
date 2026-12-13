@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: museo-danang-web
+    runtime: docker
+    plan: free
+    healthCheckPath: /health/ready
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: GEMINI_MODEL
+        value: gemini-3.1-flash-lite
+      - key: DUT_AI_BASE_URL
+        value: https://textembedding.dutai.io.vn
+      - key: RAG_CHUNK_SIZE_TOKENS
+        value: "500"
+      - key: RAG_CHUNK_OVERLAP_TOKENS
+        value: "80"
+      - key: RAG_EMBEDDING_INCLUDE_CONTEXT
+        value: "true"
+      - key: RAG_HYBRID_ALPHA
+        value: "0.7"
+      - key: RAG_MIN_RERANK_SCORE
+        value: "0.05"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: DUT_AI_API_KEY
+        sync: false
+      - key: ADMIN_API_KEY
+        sync: false

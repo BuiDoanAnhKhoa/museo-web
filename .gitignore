@@ -1,0 +1,12 @@
+# Secrets & local runtime files
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+backend/*.db
+backend/*.sqlite*
+.DS_Store
+*.log
