@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 380" role="img" aria-label="Museo architectural monogram">
+<defs>
+ <linearGradient id="front" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#FBD4B9"/><stop offset="1" stop-color="#E8B99B"/></linearGradient>
+ <linearGradient id="side" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#9F775F"/><stop offset="1" stop-color="#C59A7E"/></linearGradient>
+ <linearGradient id="inner" x1="0" y1="0" x2="0.8" y2="1"><stop stop-color="#30251E"/><stop offset="1" stop-color="#5A4535"/></linearGradient>
+</defs>
+<path fill="url(#side)" d="M 310,115 L 379,87 C 419,70 450,99 450,140 L 450,330 H 370 Z"/>
+<path fill="url(#inner)" d="M 66,330 V 180 C 66,124 108,100 144,100 C 195,100 224,141 224,199 V 330 Z M 247,330 V 227 C 247,181 275,150 307,150 C 347,150 369,185 369,227 V 330 Z"/>
+<path fill="#78604B" d="M 125,330 V 280 C 125,239 151,215 184,215 C 202,215 215,221 224,229 V 330 Z" opacity=".56"/>
+<path fill="url(#front)" fill-rule="evenodd" d="M 30,352 V 119 C 30,63 77,30 124,30 C 145,30 164,38 184,48 L 391,151 V 330 H 358 V 228 C 358,191 332,172 307,172 C 275,172 254,195 254,228 V 330 H 218 V 209 C 218,157 184,131 145,131 C 103,131 70,158 70,189 V 330 Z"/>
+</svg>

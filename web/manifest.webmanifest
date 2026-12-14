@@ -1,10 +1,18 @@
 {
   "name": "Museo — Hướng Dẫn Bảo Tàng Đà Nẵng",
   "short_name": "Museo",
-  "description": "Trợ lý ảo và thuyết minh thông minh tại Bảo tàng Đà Nẵng (bản Web cho khách tham quan).",
+  "description": "Trợ lý ảo và thuyết minh thông minh tại Bảo tàng Đà Nẵng.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#121212",
-  "theme_color": "#121212",
-  "lang": "vi"
+  "background_color": "#0E0D0C",
+  "theme_color": "#0E0D0C",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "/web/museo-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
 }

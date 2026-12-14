@@ -674,7 +674,7 @@ async function renderTopicDetail(topicId) {
           </p>
           <button id="ask-topic-btn" class="btn btn--copper" type="button">${ICONS.spark}<span>Đặt câu hỏi ngay</span></button>
           <a href="#/navigate?to_topic=${encodeURIComponent(topic.id)}" class="btn btn--outline btn--sm">${ICONS.compass}<span>Chỉ đường tới khu này</span></a>
-          <a href="museum://topic/${encodeURIComponent(topic.id)}" class="btn btn--outline btn--sm">Mở trên ứng dụng</a>
+          <button id="open-app-from-topic" class="btn btn--outline btn--sm" type="button">Cài Web / Mở ứng dụng</button>
 
           <div style="border-top:1px solid var(--border);padding-top:14px;text-align:center">
             <div class="eyebrow" style="margin-bottom:8px">MÃ QR CHIA SẺ</div>
@@ -733,6 +733,9 @@ async function renderTopicDetail(topicId) {
     document.getElementById('ask-topic-btn').addEventListener('click', () => {
       state.chatTopicId = topic.id;
       window.location.hash = '#/chat';
+    });
+    document.getElementById('open-app-from-topic')?.addEventListener('click', () => {
+      document.getElementById('open-install-modal')?.click();
     });
     document.getElementById('share-topic-btn').addEventListener('click', async () => {
       try {
