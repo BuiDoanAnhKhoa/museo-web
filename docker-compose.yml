@@ -1,0 +1,28 @@
+name: museo-web
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: museo-web:local
+    container_name: museo-web
+    env_file:
+      - .env
+    environment:
+      PORT: 7860
+      DATABASE_URL: sqlite:////app/data/museum.db
+    ports:
+      - "${WEB_PORT:-7860}:7860"
+    volumes:
+      - museo_web_data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7860/health/ready', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+
+volumes:
+  museo_web_data:
