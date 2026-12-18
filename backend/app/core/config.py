@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     rag_embedding_include_context: bool = True
     rag_hybrid_alpha: float = 0.7
     rag_min_rerank_score: float = 0.05
+    rag_enable_rerank: bool = True
+    rag_rerank_candidates: int = 5
+    rag_rerank_max_chars: int = 900
+    rag_answer_cache_ttl_seconds: int = 1800
     rag_service_url: str = ""
     rag_timeout_seconds: int = 35
     chat_rate_limit_per_minute: int = 15

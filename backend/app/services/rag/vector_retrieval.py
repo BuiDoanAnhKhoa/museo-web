@@ -6,7 +6,7 @@ from collections import OrderedDict
 from pathlib import Path
 
 from app.services.rag.dut_client import DIMENSIONS, MODEL, ROOT, DUTClient, normalize
-from app.services.rag.retrieval import bm25_search_chunks
+from app.services.rag.retrieval import BM25Index
 
 EMBEDDED_FIELD_CONTEXTUAL = "contextual_v1"
 EMBEDDED_FIELD_TEXT = "text.strip()"
@@ -85,6 +85,7 @@ class VectorRetriever:
         self.client = client
         self.max_query_cache = max(0, int(max_query_cache))
         self._query_cache: OrderedDict[str, list[float]] = OrderedDict()
+        self._bm25_index = BM25Index(self.chunks)
 
     def _embed_query(self, query_text: str) -> list[float]:
         if self.max_query_cache > 0 and query_text in self._query_cache:
@@ -127,10 +128,9 @@ class VectorRetriever:
                 for r in dense_rows[:candidate_k]
             ]
 
-        bm25_rows = bm25_search_chunks(
+        bm25_rows = self._bm25_index.search(
             cleaned,
-            eligible,
-            topic_id=None,
+            topic_id=topic_id,
             top_k=max(candidate_k * 2, 40),
         )
         bm25_rank = {row["chunk"]["chunk_id"]: rank for rank, row in enumerate(bm25_rows, 1)}
@@ -155,17 +155,22 @@ class VectorRetriever:
         fused.sort(key=lambda r: (-r["score"], -r["cosine"], r["chunk"]["chunk_id"]))
         return fused[:candidate_k]
 
-    def rerank(self, question, candidates, top_k=3):
+    @staticmethod
+    def _compact_rerank_text(chunk: dict, max_chars: int | None) -> str:
+        title = (chunk.get("title") or "").strip()
+        body = chunk["text"].strip()
+        full = f"{title}\n{body}" if title else body
+        if not max_chars or max_chars <= 0 or len(full) <= max_chars:
+            return full
+        cut = full[:max_chars].rsplit(" ", 1)[0].strip()
+        return cut if cut else full[:max_chars]
+
+    def rerank(self, question, candidates, top_k=3, max_chars: int | None = None):
         if top_k < 1:
             raise ValueError("top_k phải >= 1.")
         if not candidates:
             return []
-        texts = [
-            f"{c['chunk']['title'].strip()}\n{c['chunk']['text'].strip()}"
-            if (c["chunk"].get("title") or "").strip()
-            else c["chunk"]["text"].strip()
-            for c in candidates
-        ]
+        texts = [self._compact_rerank_text(c["chunk"], max_chars) for c in candidates]
         rows = self.client.rerank(question, texts)
         return [
             {

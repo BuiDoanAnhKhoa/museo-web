@@ -1,6 +1,9 @@
 """Generate grounded answers using verified DUT AI hybrid retrieval and Gemini."""
+from collections import OrderedDict
+import copy
 import re
 import threading
+import time
 from pathlib import Path
 
 from app.services.rag.dut_client import DUTClient
@@ -18,9 +21,34 @@ SYSTEM_INSTRUCTION = (
 
 _RETRIEVER_LOCK = threading.Lock()
 _RETRIEVER_CACHE: dict[tuple[str, str], tuple[tuple[int, int, int, int], VectorRetriever]] = {}
+_GENAI_LOCK = threading.Lock()
+_GENAI_CLIENTS: dict[str, object] = {}
+_ANSWER_CACHE_LOCK = threading.Lock()
+_ANSWER_CACHE: OrderedDict[tuple, tuple[float, dict]] = OrderedDict()
+_ANSWER_CACHE_MAX_SIZE = 128
 
 
-def _get_retriever(chunks_path: Path, index_path: Path, client: DUTClient) -> VectorRetriever:
+def _get_genai_client(api_key: str):
+    with _GENAI_LOCK:
+        client = _GENAI_CLIENTS.get(api_key)
+        if client is None:
+            from google import genai
+
+            client = genai.Client(api_key=api_key)
+            _GENAI_CLIENTS[api_key] = client
+        return client
+
+
+def _normalize_cache_question(question: str) -> str:
+    return re.sub(r"\s+", " ", question.strip().lower()).rstrip("?.! ")
+
+
+def clear_answer_cache() -> None:
+    with _ANSWER_CACHE_LOCK:
+        _ANSWER_CACHE.clear()
+
+
+def _get_retriever(chunks_path: Path, index_path: Path, client: DUTClient) -> tuple[VectorRetriever, tuple[int, int, int, int]]:
     key = (str(chunks_path.resolve()), str(index_path.resolve()))
     c_stat = chunks_path.stat()
     i_stat = index_path.stat()
@@ -30,16 +58,16 @@ def _get_retriever(chunks_path: Path, index_path: Path, client: DUTClient) -> Ve
         if cached is not None and cached[0] == sig:
             cached_client = cached[1].client
             if cached_client is client:
-                return cached[1]
+                return cached[1], sig
             if (
                 isinstance(client, DUTClient)
                 and isinstance(cached_client, DUTClient)
                 and (client.api_key, client.base_url) == (cached_client.api_key, cached_client.base_url)
             ):
-                return cached[1]
+                return cached[1], sig
         retriever = VectorRetriever(chunks_path, index_path, client)
         _RETRIEVER_CACHE[key] = (sig, retriever)
-        return retriever
+        return retriever, sig
 
 
 def _is_no_evidence(answer: str) -> bool:
@@ -62,25 +90,68 @@ def answer_question(
     dut_client=None,
     hybrid_alpha: float = 0.7,
     min_rerank_score: float = 0.05,
+    enable_rerank: bool = True,
+    rerank_candidates: int = 5,
+    rerank_max_chars: int = 900,
+    min_cosine_score: float = 0.42,
+    cache_ttl_seconds: int = 1800,
 ) -> dict:
-    """Retrieve only verified chunks via hybrid search, rerank them, then generate with Gemini.
+    """Retrieve only verified chunks via hybrid search, optionally rerank them, then generate with Gemini.
 
     Inject generator and dut_client in tests to avoid external API calls.
     """
     client = dut_client or DUTClient.from_env()
     chunks_path = dataset_dir / "processed" / "chunks.json"
     index_path = dataset_dir / "processed" / "verified_embeddings.json"
-    retriever = _get_retriever(chunks_path, index_path, client)
+    retriever, sig = _get_retriever(chunks_path, index_path, client)
+    candidate_k = max(3, int(rerank_candidates))
+
+    use_cache = generator is None and cache_ttl_seconds > 0
+    cache_key = None
+    if use_cache:
+        cache_key = (
+            _normalize_cache_question(question),
+            topic_id or "",
+            model,
+            bool(enable_rerank),
+            candidate_k,
+            int(rerank_max_chars or 0),
+            sig,
+        )
+        now = time.monotonic()
+        with _ANSWER_CACHE_LOCK:
+            cached_entry = _ANSWER_CACHE.get(cache_key)
+            if cached_entry is not None:
+                expires_at, cached_result = cached_entry
+                if expires_at > now:
+                    _ANSWER_CACHE.move_to_end(cache_key)
+                    return copy.deepcopy(cached_result)
+                _ANSWER_CACHE.pop(cache_key, None)
+
     candidates = retriever.retrieve(
         question,
         topic_id=topic_id,
-        candidate_k=10,
+        candidate_k=candidate_k,
         hybrid_alpha=hybrid_alpha,
     )
     if not candidates:
         return {"answer": NO_EVIDENCE, "answered": False, "sources": []}
-    matches = retriever.rerank(question, candidates, top_k=min(3, len(candidates)))
-    matches = [m for m in matches if m["score"] >= min_rerank_score]
+
+    if enable_rerank:
+        matches = retriever.rerank(
+            question,
+            candidates,
+            top_k=min(3, len(candidates)),
+            max_chars=rerank_max_chars if rerank_max_chars and rerank_max_chars > 0 else None,
+        )
+        matches = [m for m in matches if m["score"] >= min_rerank_score]
+    else:
+        matches = [
+            m
+            for m in candidates[: min(3, len(candidates))]
+            if m.get("cosine", 0.0) >= min_cosine_score or m.get("bm25", 0.0) >= 3.0
+        ]
+
     if not matches:
         return {"answer": NO_EVIDENCE, "answered": False, "sources": []}
 
@@ -109,10 +180,9 @@ def answer_question(
     if generator is None:
         if not api_key:
             raise ValueError("Thiếu GEMINI_API_KEY trên backend.")
-        from google import genai
         from google.genai import types
 
-        genai_client = genai.Client(api_key=api_key)
+        genai_client = _get_genai_client(api_key)
         config = types.GenerateContentConfig(
             system_instruction=SYSTEM_INSTRUCTION,
             temperature=0.2,
@@ -128,5 +198,15 @@ def answer_question(
         answer = (generator(f"{SYSTEM_INSTRUCTION}\n\n{prompt}") or "").strip()
 
     if _is_no_evidence(answer):
-        return {"answer": NO_EVIDENCE, "answered": False, "sources": []}
-    return {"answer": answer, "answered": True, "sources": sources}
+        result = {"answer": NO_EVIDENCE, "answered": False, "sources": []}
+    else:
+        result = {"answer": answer, "answered": True, "sources": sources}
+
+    if use_cache and cache_key is not None:
+        with _ANSWER_CACHE_LOCK:
+            _ANSWER_CACHE[cache_key] = (time.monotonic() + float(cache_ttl_seconds), copy.deepcopy(result))
+            _ANSWER_CACHE.move_to_end(cache_key)
+            while len(_ANSWER_CACHE) > _ANSWER_CACHE_MAX_SIZE:
+                _ANSWER_CACHE.popitem(last=False)
+
+    return result

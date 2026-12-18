@@ -151,6 +151,10 @@ def chat(payload: ChatRequest, request: Request, db: DB):
             dut_client=dut_client,
             hybrid_alpha=settings.rag_hybrid_alpha,
             min_rerank_score=settings.rag_min_rerank_score,
+            enable_rerank=getattr(settings, "rag_enable_rerank", True),
+            rerank_candidates=getattr(settings, "rag_rerank_candidates", 5),
+            rerank_max_chars=getattr(settings, "rag_rerank_max_chars", 900),
+            cache_ttl_seconds=getattr(settings, "rag_answer_cache_ttl_seconds", 1800),
         )
     except TimeoutError:
         logger.warning("External AI service timed out during chat request")

@@ -183,3 +183,72 @@ def test_chat_falls_back_to_embedded_rag_when_external_service_unavailable(conte
     resp_ok = client.post("/api/v1/chat", json={"question": "Bảo tàng có mấy tầng?"})
     assert resp_ok.status_code == 200
     assert resp_ok.json()["answer"] == "Trả lời từ bộ RAG dự phòng."
+
+
+def test_mode_b_rerank_trims_rerank_input_only_and_supports_toggle(tmp_path):
+    processed = tmp_path / "processed"
+    processed.mkdir()
+    chunks_path = processed / "chunks.json"
+    index_path = processed / "verified_embeddings.json"
+    long_text = "Bảo tàng Đà Nẵng lưu giữ nhiều hiện vật quý. " * 40 + "ĐỊA CHỈ CUỐI ĐOẠN 42 BẠCH ĐẰNG."
+    chunks_path.write_text(
+        json.dumps(
+            [
+                {
+                    "chunk_id": "DOC_LONG_001",
+                    "topic_id": "TOPIC001",
+                    "topic_ids": ["TOPIC001"],
+                    "title": "Tổng quan",
+                    "text": long_text,
+                    "source_asset_ids": ["asset-1"],
+                    "source_filenames": ["IMG_001.JPG"],
+                    "review_status": "verified",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    rerank_inputs = []
+
+    class SpyDUTClient(FakeDUTClient):
+        def rerank(self, question, texts):
+            rerank_inputs.extend(texts)
+            return super().rerank(question, texts)
+
+    spy_dut = SpyDUTClient(rerank_score=0.9)
+    build_index(chunks_path, index_path, spy_dut)
+
+    prompts = []
+    result = answer_question(
+        "Bảo tàng ở đâu?",
+        "TOPIC001",
+        tmp_path,
+        "test-key",
+        "test-model",
+        generator=lambda p: prompts.append(p) or "Ở 42 Bạch Đằng [DOC_LONG_001].",
+        dut_client=spy_dut,
+        enable_rerank=True,
+        rerank_candidates=5,
+        rerank_max_chars=200,
+    )
+    assert result["answered"] is True
+    assert len(rerank_inputs) == 1
+    assert len(rerank_inputs[0]) <= 200
+    # Full chunk text must still be passed to Gemini without losing end details
+    assert "ĐỊA CHỈ CUỐI ĐOẠN 42 BẠCH ĐẰNG." in prompts[0]
+
+    # When enable_rerank=False, DUT /rerank is skipped cleanly
+    rerank_inputs.clear()
+    result_fast = answer_question(
+        "Bảo tàng ở đâu?",
+        "TOPIC001",
+        tmp_path,
+        "test-key",
+        "test-model",
+        generator=lambda p: "Ở 42 Bạch Đằng [DOC_LONG_001].",
+        dut_client=spy_dut,
+        enable_rerank=False,
+    )
+    assert result_fast["answered"] is True
+    assert rerank_inputs == []

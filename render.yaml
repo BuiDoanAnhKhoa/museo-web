@@ -21,6 +21,14 @@ services:
         value: "0.7"
       - key: RAG_MIN_RERANK_SCORE
         value: "0.05"
+      - key: RAG_ENABLE_RERANK
+        value: "true"
+      - key: RAG_RERANK_CANDIDATES
+        value: "5"
+      - key: RAG_RERANK_MAX_CHARS
+        value: "900"
+      - key: RAG_ANSWER_CACHE_TTL_SECONDS
+        value: "1800"
       - key: CHAT_RATE_LIMIT_PER_MINUTE
         value: "15"
       - key: AI_TIMEOUT_SECONDS

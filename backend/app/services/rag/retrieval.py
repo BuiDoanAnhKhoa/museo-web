@@ -174,6 +174,107 @@ def bm25_search_chunks(
     return results[:top_k]
 
 
+class BM25Index:
+    """Pre-tokenized BM25 index over chunks to avoid re-tokenizing every query."""
+
+    def __init__(self, chunks: list[dict], k1: float = 1.5, b: float = 0.75):
+        self.chunks = list(chunks)
+        self.k1 = k1
+        self.b = b
+        self._topic_sets = [
+            set(c.get("topic_ids") or [c.get("topic_id")])
+            for c in self.chunks
+        ]
+        self._body_acc = self._build_field([_tokenize_terms(c.get("text", ""), folded=False) for c in self.chunks])
+        self._body_fld = self._build_field([_tokenize_terms(c.get("text", ""), folded=True) for c in self.chunks])
+        meta_texts = [
+            " ".join(p for p in (c.get("title", ""), c.get("topic_title", "")) if p)
+            for c in self.chunks
+        ]
+        self._meta_acc = self._build_field([_tokenize_terms(m, folded=False) for m in meta_texts])
+        self._meta_fld = self._build_field([_tokenize_terms(m, folded=True) for m in meta_texts])
+
+    @staticmethod
+    def _build_field(doc_term_lists: list[list[str]]) -> dict:
+        lengths = [len(terms) for terms in doc_term_lists]
+        term_freqs = [Counter(terms) for terms in doc_term_lists]
+        postings: dict[str, list[tuple[int, int]]] = {}
+        for idx, tf in enumerate(term_freqs):
+            for term, freq in tf.items():
+                postings.setdefault(term, []).append((idx, freq))
+        return {"lengths": lengths, "postings": postings}
+
+    def _score_field(self, query_terms: list[str], field: dict, allowed_indices: set[int] | None, n_docs: int) -> dict[int, float]:
+        if not query_terms or n_docs <= 0:
+            return {}
+        lengths = field["lengths"]
+        if allowed_indices is None:
+            total_len = sum(lengths)
+        else:
+            total_len = sum(lengths[i] for i in allowed_indices)
+        avgdl = total_len / n_docs if n_docs else 0.0
+        if avgdl <= 0:
+            return {}
+
+        k1, b = self.k1, self.b
+        postings = field["postings"]
+        scores: dict[int, float] = {}
+        for q in dict.fromkeys(query_terms):
+            plist = postings.get(q)
+            if not plist:
+                continue
+            if allowed_indices is not None:
+                plist = [(idx, freq) for idx, freq in plist if idx in allowed_indices]
+                if not plist:
+                    continue
+            df = len(plist)
+            idf = math.log(1.0 + (n_docs - df + 0.5) / (df + 0.5))
+            for idx, freq in plist:
+                dl = lengths[idx]
+                denom = freq + k1 * (1.0 - b + b * (dl / avgdl))
+                scores[idx] = scores.get(idx, 0.0) + idf * (freq * (k1 + 1.0) / denom)
+        return scores
+
+    def search(self, question: str, topic_id: str | None = None, top_k: int = 20) -> list[dict]:
+        if top_k <= 0 or not question.strip() or not self.chunks:
+            return []
+        if topic_id:
+            allowed_indices: set[int] | None = {
+                idx for idx, tset in enumerate(self._topic_sets) if topic_id in tset
+            }
+            n_docs = len(allowed_indices)
+            if n_docs == 0:
+                return []
+        else:
+            allowed_indices = None
+            n_docs = len(self.chunks)
+
+        q_acc = _tokenize_terms(question, folded=False)
+        q_fld = _tokenize_terms(question, folded=True)
+        if not q_acc and not q_fld:
+            return []
+
+        s_body_acc = self._score_field(q_acc, self._body_acc, allowed_indices, n_docs)
+        s_body_fld = self._score_field(q_fld, self._body_fld, allowed_indices, n_docs)
+        s_meta_acc = self._score_field(q_acc, self._meta_acc, allowed_indices, n_docs)
+        s_meta_fld = self._score_field(q_fld, self._meta_fld, allowed_indices, n_docs)
+
+        hit_indices = set(s_body_acc) | set(s_body_fld) | set(s_meta_acc) | set(s_meta_fld)
+        results = []
+        for idx in hit_indices:
+            score = (
+                1.0 * s_body_acc.get(idx, 0.0)
+                + 0.65 * s_body_fld.get(idx, 0.0)
+                + 1.5 * s_meta_acc.get(idx, 0.0)
+                + 0.9 * s_meta_fld.get(idx, 0.0)
+            )
+            if score > 0:
+                results.append({"chunk": self.chunks[idx], "score": score})
+
+        results.sort(key=lambda item: (-item["score"], item["chunk"]["chunk_id"]))
+        return results[:top_k]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Tìm tư liệu trên mọi chủ đề hoặc lọc theo topic.")
     parser.add_argument("--topic", help="Ví dụ TOPIC005; bỏ trống để tìm toàn bộ")
