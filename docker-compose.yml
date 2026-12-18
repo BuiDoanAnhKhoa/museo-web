@@ -12,6 +12,10 @@ services:
     environment:
       PORT: 7860
       DATABASE_URL: sqlite:////app/data/museum.db
+      RAG_SERVICE_URL: ${RAG_SERVICE_URL:-}
+      RAG_TIMEOUT_SECONDS: ${RAG_TIMEOUT_SECONDS:-35}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "${WEB_PORT:-7860}:7860"
     volumes:

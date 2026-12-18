@@ -121,3 +121,65 @@ def test_answer_uses_only_verified_chunks_and_returns_backend_sources(tmp_path):
         is False
     )
     assert len(prompts) == 1
+
+
+def test_chat_proxies_to_external_rag_service_and_enriches_images(context):
+    client = context["client"]
+    settings = context["settings"]
+    settings.rag_service_url = "http://rag:8003"
+
+    calls = []
+
+    def fake_ask_rag(base_url, payload, timeout=35.0):
+        calls.append((base_url, payload, timeout))
+        return {
+            "answer": "Người cổ Bàu Dũ sinh sống bằng săn bắt và hái lượm.",
+            "answered": True,
+            "sources": [
+                {"chunk_id": "c1", "topic_id": "TOPIC001", "topic_title": "Fallback title"},
+                {"chunk_id": "c2", "topic_id": "TOPIC001", "topic_title": "Duplicate topic"},
+            ],
+        }
+
+    client.app.state.rag_asker = fake_ask_rag
+    resp = client.post("/api/v1/chat", json={"question": "Người cổ Bàu Dũ sống ra sao?"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["answered"] is True
+    assert len(calls) == 1
+    assert calls[0][0] == "http://rag:8003"
+    assert len(body["sources"]) == 1
+    assert body["sources"][0]["topic_id"] == "TOPIC001"
+    assert len(body["sources"][0]["image_urls"]) >= 1
+
+
+def test_chat_falls_back_to_embedded_rag_when_external_service_unavailable(context, monkeypatch):
+    from app.services.rag_client import RAGClientError
+
+    client = context["client"]
+    settings = context["settings"]
+    settings.rag_service_url = "http://rag:8003"
+
+    def broken_ask_rag(*args, **kwargs):
+        raise RAGClientError(503, "Không kết nối được tới dịch vụ RAG ngoài.")
+
+    client.app.state.rag_asker = broken_ask_rag
+
+    # Without local keys -> returns 503 cleanly
+    resp_err = client.post("/api/v1/chat", json={"question": "Bảo tàng có mấy tầng?"})
+    assert resp_err.status_code == 503
+
+    # With local keys -> seamlessly falls back to embedded RAG
+    settings.gemini_api_key = "local-gemini"
+    settings.dut_ai_api_key = "local-dut"
+    monkeypatch.setattr(
+        "app.api.chat.answer_question",
+        lambda *args, **kwargs: {
+            "answer": "Trả lời từ bộ RAG dự phòng.",
+            "answered": True,
+            "sources": [],
+        },
+    )
+    resp_ok = client.post("/api/v1/chat", json={"question": "Bảo tàng có mấy tầng?"})
+    assert resp_ok.status_code == 200
+    assert resp_ok.json()["answer"] == "Trả lời từ bộ RAG dự phòng."

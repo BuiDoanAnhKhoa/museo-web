@@ -27,6 +27,8 @@ Museo là phiên bản web giúp khách tham quan Bảo tàng Đà Nẵng tra c�
 
 ```bash
 cp .env.example .env   # điền GEMINI_API_KEY, DUT_AI_API_KEY và ADMIN_API_KEY (không commit .env lên Git)
+# Tùy chọn: nếu muốn Web gọi sang dịch vụ RAG Qdrant tốc độ cao (cổng 8003 trên máy chủ App/RAG),
+# đặt RAG_SERVICE_URL=<URL_máy_chủ_RAG> trong .env (tự động dự phòng về RAG tích hợp nếu mất kết nối)
 docker compose up -d --build
 ```
 
